@@ -9,10 +9,13 @@ column filters (body:OTP, address:HDFC) and date filters
 
 import calendar
 import html
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +73,7 @@ def _bound_ms(part: str, end: bool) -> int:
             first = datetime(year, 1, 1)
             last = datetime(year, 12, 31, 23, 59, 59, 999000)
     except ValueError:
+        logger.error("Invalid date filter value %r", part, exc_info=True)
         raise ValueError(f"Invalid date '{part}'.") from None
     return int((last if end else first).timestamp() * 1000)
 
@@ -98,6 +102,7 @@ def parse_search_query(raw: str | None) -> ParsedQuery:
     try:
         start, end = parse_date_filter(match.group(1))
     except ValueError as err:
+        logger.error("Search rejected: %s", err, exc_info=True)
         return ParsedQuery(text=text, error=str(err))
     return ParsedQuery(text=text, start_ms=start, end_ms=end)
 
@@ -179,6 +184,8 @@ def search_messages(
     )
     for row in rows:
         row["snippet"] = _render_snippet(row.get("snippet"))
+    logger.info("Search returned %d row(s) on offset %d (date filter: %s)",
+                len(rows), offset, parsed.has_date())
     return rows
 
 

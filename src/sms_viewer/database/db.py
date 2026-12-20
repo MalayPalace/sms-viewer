@@ -8,11 +8,14 @@ Handles:
 - Schema migrations (versioned, idempotent)
 """
 
+import logging
 import os
 import sqlite3
 from pathlib import Path
 
 from flask import g
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -208,6 +211,7 @@ def init_db(db_path: Path) -> None:
         _migrate(conn)
     finally:
         conn.close()
+    logger.info("Database schema ready at %s (schema version %s)", db_path, SCHEMA_VERSION)
 
 
 def _migrate(conn: sqlite3.Connection) -> None:

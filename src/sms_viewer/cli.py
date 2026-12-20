@@ -13,6 +13,7 @@ Usage examples::
     sms-viewer --debug                   # Flask debug / reloader mode
 """
 
+import logging
 import webbrowser
 from threading import Timer
 
@@ -20,6 +21,8 @@ import click
 
 from sms_viewer.app import create_app
 from sms_viewer.database import resolve_db_path
+
+logger = logging.getLogger(__name__)
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -82,6 +85,7 @@ def main(
 
     app = create_app(db_path=str(resolved_db))
     url = f"http://{host}:{port}"
+    logger.info("Starting SMS Viewer on %s (debug=%s)", url, debug)
 
     # Open browser after a short delay so the server has time to bind
     if open_browser and not debug:

@@ -4,6 +4,7 @@ API blueprint for SMS Viewer.
 Provides RESTful JSON endpoints for import, export, thread pagination, message loading, and FTS search.
 """
 
+import logging
 from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, request, session
 
@@ -12,6 +13,8 @@ from sms_viewer.feature.exporter import count_messages, export_to_json, parse_da
 from sms_viewer.feature.importer import get_import_history, import_backup_file
 from sms_viewer.feature.search import parse_search_query, search_messages, search_messages_count
 from sms_viewer.utils import avatar_color_index, avatar_initial, format_time, format_timestamp
+
+logger = logging.getLogger(__name__)
 
 api_bp = Blueprint("api", __name__)
 
@@ -45,10 +48,10 @@ def search():
         page = max(1, int(request.args.get("page", 1)))
         limit = min(50, max(1, int(request.args.get("limit", 20))))
     except (ValueError, TypeError):
+        logger.error("Invalid search pagination parameters; using defaults", exc_info=True)
         page = 1
         limit = 20
 
-    if not raw_q:
         return jsonify({"results": [], "total": 0, "page": page, "limit": limit, "has_more": False, "query": ""})
 
     query_error = parse_search_query(raw_q).get_error()
@@ -87,6 +90,7 @@ def threads():
         page = max(1, int(request.args.get("page", 1)))
         limit = min(200, max(1, int(request.args.get("limit", 50))))
     except (ValueError, TypeError):
+        logger.error("Invalid thread pagination parameters; using defaults", exc_info=True)
         page = 1
         limit = 50
 
@@ -121,6 +125,7 @@ def messages(address: str):
         page = max(1, int(request.args.get("page", 1)))
         limit = min(200, max(1, int(request.args.get("limit", 50))))
     except (ValueError, TypeError):
+        logger.error("Invalid message pagination parameters; using defaults", exc_info=True)
         page = 1
         limit = 50
 
@@ -159,6 +164,7 @@ def import_sms():
         result = import_backup_file(uploaded_file.stream, filename, Path(path))
         return jsonify(result), 200
     except Exception as err:
+        logger.exception("Import failed for %s", filename)
         return jsonify({"error": f"Import failed: {str(err)}"}), 500
 
 
@@ -170,6 +176,7 @@ def import_history():
         history = get_import_history(Path(path))
         return jsonify({"history": history}), 200
     except Exception as err:
+        logger.exception("Failed to fetch import history")
         return jsonify({"error": f"Failed to fetch import history: {str(err)}"}), 500
 
 
@@ -179,8 +186,11 @@ def export_sms():
     try:
         start_ms, end_ms = parse_date_range(request.args.get("from"), request.args.get("to"))
     except ValueError as err:
+        logger.error("Export rejected: invalid date range (%s)", err, exc_info=True)
         return jsonify({"error": f"Invalid date range: {err}"}), 400
 
+    logger.info("Export requested: from=%s to=%s",
+                request.args.get("from") or "start", request.args.get("to") or "end")
     payload = export_to_json(_get_db_helper(), start_ms, end_ms)
     label = f"{request.args.get('from') or 'from-start'}_{request.args.get('to') or 'to-end'}"
     return Response(
@@ -196,5 +206,6 @@ def export_count():
     try:
         start_ms, end_ms = parse_date_range(request.args.get("from"), request.args.get("to"))
     except ValueError as err:
+        logger.error("Export count rejected: invalid date range (%s)", err, exc_info=True)
         return jsonify({"error": f"Invalid date range: {err}"}), 400
     return jsonify({"count": count_messages(_get_db_helper(), start_ms, end_ms)})

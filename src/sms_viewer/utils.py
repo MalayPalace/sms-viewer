@@ -5,7 +5,10 @@ Provides date/time formatting, avatar color hashing, and message grouping.
 """
 
 from datetime import datetime, timezone
+import logging
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def epoch_to_datetime(epoch_ms: int | float | None) -> datetime | None:
@@ -16,6 +19,7 @@ def epoch_to_datetime(epoch_ms: int | float | None) -> datetime | None:
         ts = float(epoch_ms) / 1000.0
         return datetime.fromtimestamp(ts)
     except (ValueError, OSError, OverflowError):
+        logger.error("Could not convert timestamp %r to a datetime", epoch_ms, exc_info=True)
         return None
 
 

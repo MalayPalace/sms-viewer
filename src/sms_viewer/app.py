@@ -5,6 +5,7 @@ Configures application settings, initializes database schemas, and registers blu
 from rest and views subpackages.
 """
 
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 from flask import Flask, jsonify, render_template, request
 
 from sms_viewer.database import close_db, init_db, resolve_db_path
+from sms_viewer.logging_config import setup_logging
 from sms_viewer.rest import api_bp, auth_bp
 from sms_viewer.views import views_bp
 from sms_viewer.utils import avatar_color_index, avatar_initial, format_date_label, format_time, format_timestamp
@@ -19,22 +21,28 @@ from sms_viewer.feature.recognizer import highlight_entities
 from sms_viewer.pwa import pwa_bp
 from sms_viewer.security import init_security
 
+logger = logging.getLogger(__name__)
+
 
 def _load_or_create_secret(path: Path) -> str:
     """Return the persisted secret key, generating it (mode 0600) on first use."""
-    try:
-        existing = path.read_text().strip()
-        if existing:
-            return existing
-    except OSError:
-        pass
+    if path.exists():
+        try:
+            existing = path.read_text().strip()
+            if existing:
+                logger.info("Loaded secret key from %s", path)
+                return existing
+        except OSError as err:
+            logger.warning("Could not read secret key file %s: %s", path, err)
     key = secrets.token_hex(32)
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
             fh.write(key)
-    except OSError:
-        pass  # read-only location: fall back to a non-persistent key
+        logger.info("Generated new secret key at %s", path)
+    except OSError as err:
+        # Read-only location: the app still works, but sessions reset on restart.
+        logger.error("Could not persist secret key to %s; using a non-persistent key: %s", path, err)
     return key
 
 
@@ -58,6 +66,8 @@ def create_app(db_path: Path | None = None, secret_key: str | None = None) -> Fl
     # Configuration
     # ------------------------------------------------------------------
     resolved_db: Path = Path(db_path) if db_path is not None else resolve_db_path()
+    setup_logging(resolved_db)
+    logger.info("Creating app with database %s", resolved_db)
     app.config["DATABASE_PATH"] = resolved_db
     app.config["DB_PATH"] = resolved_db
 
@@ -124,6 +134,12 @@ def create_app(db_path: Path | None = None, secret_key: str | None = None) -> Fl
 
     def _handle_error(e):  # noqa: ANN001, ANN202
         code = getattr(e, "code", 500) or 500
+        if code >= 500:
+            original = getattr(e, "original_exception", None) or e
+            logger.error("%s %s failed with HTTP %s", request.method, request.path, code,
+                         exc_info=(type(original), original, original.__traceback__))
+        else:
+            logger.warning("%s %s returned HTTP %s", request.method, request.path, code)
         title = _error_titles.get(code, "Error")
         message = {
             404: "The page you are looking for does not exist.",

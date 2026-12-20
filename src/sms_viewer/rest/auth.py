@@ -5,6 +5,7 @@ Provides setup, login, logout routes and login_required authorization wrapper
 using DatabaseHelper for authentication queries.
 """
 
+import logging
 from functools import wraps
 
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
@@ -12,6 +13,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from sms_viewer.database.db_helper import DatabaseHelper
 from sms_viewer.security import LoginRateLimiter
+
+logger = logging.getLogger(__name__)
 
 MAX_USERNAME_LEN = 64
 MAX_PASSWORD_LEN = 256
@@ -75,9 +78,11 @@ def setup():
         else:
             try:
                 db_helper.create_user(username, generate_password_hash(password))
+                logger.info("Initial user account created")
                 flash("Account created! Please log in.", "success")
                 return redirect(url_for("auth.login"))
             except Exception:  # noqa: BLE001
+                logger.exception("Failed to create initial user account")
                 error = "Failed to create account. Please try again."
 
     return render_template("auth/setup.html", error=error)
@@ -106,6 +111,7 @@ def login():
         window = current_app.config["LOGIN_WINDOW_SECONDS"]
         wait = _limiter.retry_after(client, max_attempts, window)
         if wait:
+            logger.warning("Login blocked by rate limiter for client %s", client)
             error = f"Too many failed attempts. Try again in {wait} seconds."
             return render_template("auth/login.html", error=error), 429
 
@@ -113,12 +119,14 @@ def login():
 
         if user is None or not check_password_hash(user["password_hash"], password):
             _limiter.record_failure(client)
+            logger.warning("Failed login attempt from client %s", client)
             error = "Invalid username or password."
         else:
             _limiter.reset(client)
             session.clear()
             session["user_id"] = user["id"]
             session["username"] = username
+            logger.info("User %s logged in", username)
             return redirect(url_for("views.threads"))
 
     return render_template("auth/login.html", error=error)
@@ -127,6 +135,7 @@ def login():
 @auth_bp.route("/logout", methods=["POST"])
 def logout():
     """Clear the session and redirect to login."""
+    logger.info("User %s logged out", session.get("username", "unknown"))
     session.clear()
     flash("You have been logged out.", "info")
     return redirect(url_for("auth.login"))

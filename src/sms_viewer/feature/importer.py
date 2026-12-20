@@ -12,12 +12,15 @@ Supports:
 
 import hashlib
 import json
+import logging
 import zipfile
 from io import TextIOWrapper
 from pathlib import Path
 from typing import BinaryIO, Iterable
 
 from sms_viewer.database.db_helper import DatabaseHelper
+
+logger = logging.getLogger(__name__)
 
 
 def _process_line_stream(lines: Iterable[str | bytes], db_helper: DatabaseHelper) -> tuple[int, int, int]:
@@ -28,10 +31,11 @@ def _process_line_stream(lines: Iterable[str | bytes], db_helper: DatabaseHelper
     """
     total = 0
     imported = 0
+    missing_date = 0
     batch = []
     batch_size = 1000
 
-    for line in lines:
+    for line_no, line in enumerate(lines, start=1):
         if isinstance(line, bytes):
             line_str = line.decode("utf-8", errors="replace").strip()
         else:
@@ -44,6 +48,7 @@ def _process_line_stream(lines: Iterable[str | bytes], db_helper: DatabaseHelper
         try:
             item = json.loads(line_str)
         except json.JSONDecodeError:
+            logger.error("Skipping malformed JSON on line %d", line_no, exc_info=True)
             continue
 
         body = str(item.get("body", ""))
@@ -51,11 +56,13 @@ def _process_line_stream(lines: Iterable[str | bytes], db_helper: DatabaseHelper
         date_val = item.get("date")
 
         if date_val is None:
+            missing_date += 1
             continue
 
         try:
             date_int = int(date_val)
         except (ValueError, TypeError):
+            logger.error("Skipping line %d: invalid date value", line_no, exc_info=True)
             continue
 
         date_sent = item.get("date_sent")
@@ -89,6 +96,8 @@ def _process_line_stream(lines: Iterable[str | bytes], db_helper: DatabaseHelper
         imported += db_helper.bulk_insert_messages(batch)
         batch.clear()
 
+    if missing_date:
+        logger.warning("Skipped %d record(s) without a 'date' field", missing_date)
     skipped = total - imported
     return total, imported, skipped
 
@@ -107,12 +116,15 @@ def import_backup_file(file_source: str | Path | BinaryIO, filename: str, db_pat
     db_helper = DatabaseHelper(db_path)
     lower_name = filename.lower()
     total, imported, skipped = 0, 0, 0
+    logger.info("Import started for %s", filename)
 
     if lower_name.endswith(".zip"):
         with zipfile.ZipFile(file_source, "r") as zf:
             ndjson_members = [m for m in zf.namelist() if m.lower().endswith(".ndjson")]
             if not ndjson_members:
                 ndjson_members = [m for m in zf.namelist() if not m.endswith("/")]
+                if ndjson_members:
+                    logger.warning("No .ndjson member in %s; falling back to %s", filename, ndjson_members[0])
             if not ndjson_members:
                 raise ValueError("No valid NDJSON files found in the ZIP archive.")
 
@@ -138,6 +150,10 @@ def import_backup_file(file_source: str | Path | BinaryIO, filename: str, db_pat
 
     # Log import run
     db_helper.log_import(filename, total, imported, skipped)
+    logger.info(
+        "Import finished for %s: total=%d imported=%d skipped=%d",
+        filename, total, imported, skipped,
+    )
 
     return {
         "success": True,

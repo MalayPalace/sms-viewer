@@ -6,9 +6,12 @@ bulk message insertions, user authentication checks, thread aggregation,
 and import logging across all modules.
 """
 
+import logging
 import sqlite3
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 EXPORT_FIELDS = (
     "id", "original_id", "thread_id", "address", "date", "date_sent",
@@ -269,6 +272,7 @@ class DatabaseHelper:
                 return [dict(row) for row in cur.fetchall()]
         except sqlite3.OperationalError:
             # Invalid FTS5 query syntax — return empty rather than 500
+            logger.error("FTS search failed; returning no results", exc_info=True)
             return []
 
     def fts_count(
@@ -292,6 +296,7 @@ class DatabaseHelper:
                 cur = conn.execute(sql, params)
                 return cur.fetchone()[0]
         except sqlite3.OperationalError:
+            logger.error("FTS count failed; returning 0", exc_info=True)
             return 0
 
 

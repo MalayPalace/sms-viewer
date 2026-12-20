@@ -4,13 +4,17 @@ Main views blueprint for SMS Viewer.
 Provides page routes for thread list, conversation detail, search, import, and export views using DatabaseHelper.
 """
 
+import logging
 from pathlib import Path
+
 from flask import Blueprint, current_app, render_template, request
 
 from sms_viewer.database.db_helper import DatabaseHelper
 from sms_viewer.feature.search import parse_search_query, search_messages, search_messages_count
 from sms_viewer.rest.auth import login_required
 from sms_viewer.utils import group_messages_by_date
+
+logger = logging.getLogger(__name__)
 
 views_bp = Blueprint("views", __name__)
 
@@ -48,6 +52,7 @@ def conversation(address: str):
     db_helper.mark_thread_read(address)
 
     messages = db_helper.get_messages_by_address(address)
+    logger.info("Conversation view opened: %d message(s)", len(messages))
     date_groups = group_messages_by_date(messages)
 
     return render_template(
@@ -69,6 +74,7 @@ def search():
     try:
         page = max(1, int(request.args.get("page", 1)))
     except (ValueError, TypeError):
+        logger.error("Invalid search page parameter; defaulting to page 1", exc_info=True)
         page = 1
 
     limit = 20
