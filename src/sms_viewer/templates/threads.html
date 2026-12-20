@@ -36,7 +36,7 @@
                         {% if thread.unread_count and thread.unread_count > 0 %}
                             <span class="thread-badge thread-badge--unread" title="{{ thread.unread_count }} unread">{{ thread.unread_count }}</span>
                         {% else %}
-                            <span class="thread-badge" title="{{ thread.message_count }} messages">{{ thread.message_count }}</span>
+                            <span class="thread-badge" title="{{ thread.message_count }} messages" hidden>{{ thread.message_count }}</span>
                         {% endif %}
                     </div>
                 </a>
